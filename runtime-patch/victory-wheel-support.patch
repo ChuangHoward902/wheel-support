@@ -19,7 +19,7 @@ index 99bc74d..fcba2ef 100644
      "Win32_Graphics_Dxgi_Common",
  ] }
 diff --git a/crates/victory-hle/src/modules/gameinput.rs b/crates/victory-hle/src/modules/gameinput.rs
-index af0ace6..7964f8a 100644
+index af0ace6..b13a429 100644
 --- a/crates/victory-hle/src/modules/gameinput.rs
 +++ b/crates/victory-hle/src/modules/gameinput.rs
 @@ -285,6 +285,10 @@ trait Source: Send {
@@ -253,7 +253,7 @@ index af0ace6..7964f8a 100644
      use std::sync::Arc;
  
      use super::*;
-@@ -2376,3 +2525,657 @@ mod tests {
+@@ -2376,3 +2525,658 @@ mod tests {
          assert_eq!(host.lock().unwrap().mouse_active_log.last(), Some(&true));
      }
  }
@@ -463,15 +463,16 @@ index af0ace6..7964f8a 100644
 +                } else {
 +                    state.1 = Some(Instant::now());
 +                    // A Microsoft one (0x045e) is an Xbox pad XInput reads
-+                    // already: a wheel is any other first.
++                    // already, never the wheel: read as one, its trigger axis
++                    // rests at half (half throttle) and its right stick at
++                    // half (half brake). With no wheel there, there is none.
 +                    let vendor = |id: u32| {
 +                        let mut caps: JOYCAPSW = unsafe { std::mem::zeroed() };
 +                        // SAFETY: a JOYCAPSW of our own.
 +                        unsafe { joyGetDevCapsW(id as usize, &mut caps, size_of::<JOYCAPSW>() as u32) };
 +                        caps.wMid
 +                    };
-+                    let there: Vec<u32> = (0..16u32).filter(|&id| poll(id).is_some()).collect();
-+                    let found = there.iter().copied().find(|&id| vendor(id) != 0x045e).or(there.first().copied());
++                    let found = (0..16u32).find(|&id| poll(id).is_some() && vendor(id) != 0x045e);
 +                    if let Some(id) = found {
 +                        tracing::info!(id, "steering wheel found");
 +                    }
