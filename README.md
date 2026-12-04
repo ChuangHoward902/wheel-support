@@ -28,7 +28,7 @@ Go through these in order. Each step says how to check it and what to do if it f
 | Wheel off on foot (`wheel_link.asi`) | ScriptHook VI (SHVI) + this plugin | the wheel stays on all the time, on foot too |
 | Live settings in the F5 menu ([control-menu](https://github.com/ChuangHoward902/control-menu)) | SHVI + `control_menu.asi` | set `VICTORY_WHEEL_*` in the launcher and restart |
 
-1. **Runtime.** Your `victory.exe` is ReVIctory built with `runtime-patch/revictory-shvi-and-wheel.patch`, or the prebuilt one from the [aim-lock Releases](https://github.com/ChuangHoward902/aim-lock/releases).
+1. **Runtime.** Your `victory.exe` is ReVIctory built with `runtime-patch/revictory-shvi-and-wheel.patch`, or the prebuilt one from the [first-person-native Releases](https://github.com/ChuangHoward902/first-person-native/releases) (GTA6-FOV-Wheel.zip).
    - Stock ReVIctory, VIctory, victory-amd or Darner: no wheel support. Replace `victory.exe` (back up the old one).
 2. **Wheel on.** `VICTORY_WHEEL=1` is in the launcher's launch overrides / advanced switches (`;`-separated), or in the environment.
    - Check: the play log (`%LOCALAPPDATA%\revictory\logs\play-*.log`, newest) has a line starting `[input] steering wheel (VICTORY_WHEEL)`.
@@ -78,7 +78,7 @@ cargo build --release -p victory
 
 On a later ReVIctory source the patch may need small changes. Use the built `target\release\victory.exe` in place of your own.
 
-If you also want [aim-lock](https://github.com/ChuangHoward902/aim-lock), apply its `02-revictory-aim-nudge.patch` on top; its patch `01` is this same patch. A prebuilt `victory.exe` with both is on the [aim-lock Releases](https://github.com/ChuangHoward902/aim-lock/releases) page.
+If you also want [aim-lock](https://github.com/ChuangHoward902/aim-lock), apply its `02-revictory-aim-nudge.patch` on top; its patch `01` is this same patch. A prebuilt `victory.exe` with both is on the [first-person-native Releases](https://github.com/ChuangHoward902/first-person-native/releases) (GTA6-FOV-Wheel.zip) page.
 
 ## Build the plugin
 
