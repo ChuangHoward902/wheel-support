@@ -16,6 +16,30 @@ Steering wheel support for the VIctory Xbox Series compatibility runtime: steeri
 
 *The steering-wheel settings in the F5 menu of [control-menu](https://github.com/ChuangHoward902/control-menu). They change live while you drive.*
 
+## Quick checklist (for people and AI assistants)
+
+Go through these in order. Each step says how to check it and what to do if it fails.
+
+**What needs what:**
+
+| Feature | Needs | Without it |
+|---|---|---|
+| Steering, pedals, buttons, force feedback | the patched ReVIctory `victory.exe` + `VICTORY_WHEEL=1` | no wheel at all |
+| Wheel off on foot (`wheel_link.asi`) | ScriptHook VI (SHVI) + this plugin | the wheel stays on all the time, on foot too |
+| Live settings in the F5 menu ([control-menu](https://github.com/ChuangHoward902/control-menu)) | SHVI + `control_menu.asi` | set `VICTORY_WHEEL_*` in the launcher and restart |
+
+1. **Runtime.** Your `victory.exe` is ReVIctory built with `runtime-patch/revictory-shvi-and-wheel.patch`, or the prebuilt one from the [aim-lock Releases](https://github.com/ChuangHoward902/aim-lock/releases).
+   - Stock ReVIctory, VIctory, victory-amd or Darner: no wheel support. Replace `victory.exe` (back up the old one).
+2. **Wheel on.** `VICTORY_WHEEL=1` is in the launcher's launch overrides / advanced switches (`;`-separated), or in the environment.
+   - Check: the play log (`%LOCALAPPDATA%\revictory\logs\play-*.log`, newest) has a line starting `[input] steering wheel (VICTORY_WHEEL)`.
+3. **Wheel found.** The wheel is plugged in and its software is running (MOZA: Pit House) **before** the game starts.
+   - Check: the play log has `steering wheel found` and `steering wheel force feedback on`.
+   - `steering wheel force feedback: no wheel opened (tried again every 3 s)`: the wheel wasn't found yet. Plug it in or start its software. It retries every 3 s.
+4. **Axes and buttons.** Turn the wheel and press the pedals in a vehicle.
+   - Wrong pedal, or nothing happens: your wheel uses other axis numbers. Set `VICTORY_WHEEL_PROBE=1`, then see [Find your wheel's axes and buttons](#find-your-wheels-axes-and-buttons). Only a MOZA R3 is known to work with the defaults or the example below.
+5. **Optional, wheel off on foot.** SHVI is installed (`shvi\shvi_core.dll`, launched with `VICTORY_SCRIPTHOOK=1` and `VICTORY_SCRIPTHOOK_DIR`), and `wheel_link.asi` is in `shvi\plugins\`.
+   - Check: `shvi\shvi.log` shows `wheel_link: in a vehicle: wheel on` when you get in, and `wheel_link: on foot: wheel off` when you get out.
+
 ## What it does
 
 - **Steering** on the left stick, with a sensitivity setting and an anti dead zone, so small corrections get past the game's own stick dead zone.
