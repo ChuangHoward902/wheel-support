@@ -2,6 +2,8 @@
 
 Steering wheel support for the VIctory Xbox Series compatibility runtime: steering, pedals, wheel buttons and force feedback, plus a small SHVI plugin that switches the wheel off while you are on foot.
 
+> **⬇️ Download:** this plugin is in **[GTA6-FOV-Wheel.zip](https://github.com/ChuangHoward902/gta6-fov-wheel/releases/latest)** (with the patched `victory.exe` and the other FOV / wheel plugins). See [gta6-fov-wheel](https://github.com/ChuangHoward902/gta6-fov-wheel#what-to-copy-for-what-you-want) for what to copy.
+
 > **This repository contains no game files.** You must supply your own copy of the game. Nothing here downloads, extracts or redistributes game content.
 
 > **For GTA VI, story mode only.** Made for the Xbox Series build of Grand Theft Auto VI (version 1.0.2.1) running on PC through a VIctory runtime. Single-player story mode only: do not use it online.
@@ -28,7 +30,7 @@ Go through these in order. Each step says how to check it and what to do if it f
 | Wheel off on foot (`wheel_link.asi`) | ScriptHook VI (SHVI) + this plugin | the wheel stays on all the time, on foot too |
 | Live settings in the F5 menu ([control-menu](https://github.com/ChuangHoward902/control-menu)) | SHVI + `control_menu.asi` | set `VICTORY_WHEEL_*` in the launcher and restart |
 
-1. **Runtime.** Your `victory.exe` is ReVIctory built with `runtime-patch/revictory-shvi-and-wheel.patch`, or the prebuilt one from the [first-person-native Releases](https://github.com/ChuangHoward902/first-person-native/releases) (GTA6-FOV-Wheel.zip).
+1. **Runtime.** Your `victory.exe` is ReVIctory built with `runtime-patch/revictory-shvi-and-wheel.patch`, or the prebuilt one from the [gta6-fov-wheel Releases](https://github.com/ChuangHoward902/gta6-fov-wheel/releases) (GTA6-FOV-Wheel.zip).
    - Stock ReVIctory, VIctory, victory-amd or Darner: no wheel support. Replace `victory.exe` (back up the old one).
 2. **Wheel on.** `VICTORY_WHEEL=1` is in the launcher's launch overrides / advanced switches (`;`-separated), or in the environment.
    - Check: the play log (`%LOCALAPPDATA%\revictory\logs\play-*.log`, newest) has a line starting `[input] steering wheel (VICTORY_WHEEL)`.
@@ -78,7 +80,7 @@ cargo build --release -p victory
 
 On a later ReVIctory source the patch may need small changes. Use the built `target\release\victory.exe` in place of your own.
 
-If you also want [aim-lock](https://github.com/ChuangHoward902/aim-lock), apply its `02-revictory-aim-nudge.patch` on top; its patch `01` is this same patch. A prebuilt `victory.exe` with both is on the [first-person-native Releases](https://github.com/ChuangHoward902/first-person-native/releases) (GTA6-FOV-Wheel.zip) page.
+If you also want [aim-lock](https://github.com/ChuangHoward902/aim-lock), apply its `02-revictory-aim-nudge.patch` on top; its patch `01` is this same patch. A prebuilt `victory.exe` with both is on the [gta6-fov-wheel Releases](https://github.com/ChuangHoward902/gta6-fov-wheel/releases) (GTA6-FOV-Wheel.zip) page.
 
 ## Build the plugin
 
