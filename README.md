@@ -6,7 +6,15 @@ Steering wheel support for the VIctory Xbox Series compatibility runtime: steeri
 
 > **For GTA VI, story mode only.** Made for the Xbox Series build of Grand Theft Auto VI (version 1.0.2.1) running on PC through a VIctory runtime. Single-player story mode only: do not use it online.
 
+> **Supported runtime: ReVIctory only.** Wheel support is part of `runtime-patch/revictory-shvi-and-wheel.patch` for [ReVIctory](https://github.com/ReTerryDavis/ReVIctory). Stock ReVIctory, stock VIctory, victory-amd and Darner have no wheel support.
+
+> **Tested with one wheel only: MOZA R3.** Other wheels may need other axis and button numbers (see [Find your wheel's axes and buttons](#find-your-wheels-axes-and-buttons)), and force feedback may feel different or not work.
+
 > **Tested on one PC only (mine).** It may not work the same with other wheels, other hardware, other runtime versions or other game builds. Axis numbers and button numbers differ between wheels; see [Find your wheel's axes and buttons](#find-your-wheels-axes-and-buttons).
+
+![The F5 menu's steering-wheel page (control-menu)](docs/wheel-menu.png)
+
+*The steering-wheel settings in the F5 menu of [control-menu](https://github.com/ChuangHoward902/control-menu). They change live while you drive.*
 
 ## What it does
 
@@ -21,15 +29,15 @@ Steering wheel support for the VIctory Xbox Series compatibility runtime: steeri
 
 | Path | What |
 |---|---|
-| `runtime-patch/victory-wheel-support.patch` | The runtime change: input from a joystick or wheel (`joyGetPosEx`), DirectInput force feedback, keyboard remapping (`VICTORY_KEYMAP`). Applies to eikkapine/victory-amd v2026.11.30.8 (commit `5d91fde`). |
+| `runtime-patch/revictory-shvi-and-wheel.patch` | The runtime change for ReVIctory: input from a joystick or wheel (`joyGetPosEx`), DirectInput force feedback, keyboard remapping (`VICTORY_KEYMAP`), and SHVI hosted start (needed by `wheel_link`). Made against ReVIctory commit `631b2ed`. |
 | `src/main.cpp` | `wheel_link`: an SHVI plugin that sets `VICTORY_IN_VEHICLE` to `1` or `0` whenever the player gets in or out of a vehicle. |
 
 ## Tested with
 
 | Component | Version |
 |---|---|
-| Runtime | [eikkapine/victory-amd](https://github.com/eikkapine/victory-amd) v2026.11.30.8 with this patch and the SHVI hosted-start adapter from [Keel62155/VIctoryTrainer](https://github.com/Keel62155/VIctoryTrainer) |
-| Wheel | MOZA R3 base, ES wheel, SR-P Lite pedals (MOZA Pit House 1.4.2.7) |
+| Runtime | [ReVIctory](https://github.com/ReTerryDavis/ReVIctory) `631b2ed` + `runtime-patch/revictory-shvi-and-wheel.patch` |
+| Wheel | **MOZA R3** base, ES wheel, SR-P Lite pedals (MOZA Pit House 1.4.2.7). No other wheel has been tested. |
 | PC | Windows 11, AMD Radeon RX 9070 XT, AMD Ryzen 7 7800X3D, 64 GB RAM |
 
 ## Build the runtime with the patch
@@ -37,16 +45,16 @@ Steering wheel support for the VIctory Xbox Series compatibility runtime: steeri
 You need the Rust toolchain the runtime pins and Visual Studio with the C++ desktop workload.
 
 ```powershell
-git clone https://github.com/eikkapine/victory-amd
-cd victory-amd
-git checkout 5d91fde
-git apply ..\wheel-support\runtime-patch\victory-wheel-support.patch
+git clone https://github.com/ReTerryDavis/ReVIctory
+cd ReVIctory
+git checkout 631b2ed
+git am ..\wheel-support\runtime-patch\revictory-shvi-and-wheel.patch
 cargo build --release -p victory
 ```
 
-The runtime's repository has since been renamed and its history rewritten, so that commit may be gone there. The patch was made against the v2026.11.30.8 source; on a later source it may need small changes.
+On a later ReVIctory source the patch may need small changes. Use the built `target\release\victory.exe` in place of your own.
 
-Use the built `target\release\victory.exe` in place of the release's one. The SHVI adapter is a separate change (see VIctoryTrainer); `wheel_link` needs it.
+If you also want [aim-lock](https://github.com/ChuangHoward902/aim-lock), apply its `02-revictory-aim-nudge.patch` on top; its patch `01` is this same patch. A prebuilt `victory.exe` with both is on the [aim-lock Releases](https://github.com/ChuangHoward902/aim-lock/releases) page.
 
 ## Build the plugin
 
@@ -106,7 +114,7 @@ Here buttons 5-8 are the wheel's D-pad and 13 / 14 the shift paddles, used as th
 
 ## Credits
 
-- The VIctory project and eikkapine/victory-amd for the runtime (GPL-3.0).
+- The VIctory project and ReTerryDavis/ReVIctory for the runtime (GPL-3.0). The first version of this patch was made for eikkapine/victory-amd.
 - **modpapi** ([github.com/modpapi](https://github.com/modpapi)) for the SHVI SDK and core.
 - Keel62155/VIctoryTrainer for the SHVI hosted-start adapter.
 

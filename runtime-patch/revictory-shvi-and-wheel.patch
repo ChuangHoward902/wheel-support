@@ -1,10 +1,181 @@
+From 736c5b53a78ac2cbf005cf0fea34e1413a558850 Mon Sep 17 00:00:00 2001
+From: ChuangHoward902 <ChuangHoward902@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 23:40:28 +0800
+Subject: [PATCH] Port ScriptHook VI hosted start and steering wheel support
+
+---
+ apps/victory/src/main.rs                    |   2 +
+ apps/victory/src/run.rs                     |   9 +
+ apps/victory/src/scripthook_host.rs         | 118 ++++
+ crates/victory-hle/Cargo.toml               |   2 +
+ crates/victory-hle/src/modules/gameinput.rs | 713 ++++++++++++++++++++
+ 5 files changed, 844 insertions(+)
+ create mode 100644 apps/victory/src/scripthook_host.rs
+
+diff --git a/apps/victory/src/main.rs b/apps/victory/src/main.rs
+index fd53312..71bd1f9 100644
+--- a/apps/victory/src/main.rs
++++ b/apps/victory/src/main.rs
+@@ -11,6 +11,8 @@ mod launcher;
+ mod replay;
+ mod rpf_scan;
+ mod run;
++#[cfg(windows)]
++mod scripthook_host;
+ mod shader;
+ mod translate;
+ #[cfg(windows)]
+diff --git a/apps/victory/src/run.rs b/apps/victory/src/run.rs
+index 3947a38..a709a46 100644
+--- a/apps/victory/src/run.rs
++++ b/apps/victory/src/run.rs
+@@ -474,6 +474,15 @@ pub fn run(
+         println!("not executing (pass --execute to start the title)");
+         return Ok(());
+     }
++    // VIctoryTrainer: ScriptHook VI's hosted start (off unless VICTORY_SCRIPTHOOK=1),
++    // once the title is mapped and bound and before any of its code runs.
++    #[cfg(windows)]
++    crate::scripthook_host::start(
++        title_dir,
++        image.base(),
++        image.info().size_of_image as u64,
++        image.info().timestamp,
++    );
+     victory_loader::report_crashes();
+     victory_loader::set_before_thread_shutdown(victory_hle::known_pipelines::flush);
+     victory_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+diff --git a/apps/victory/src/scripthook_host.rs b/apps/victory/src/scripthook_host.rs
+new file mode 100644
+index 0000000..9578482
+--- /dev/null
++++ b/apps/victory/src/scripthook_host.rs
+@@ -0,0 +1,118 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++use std::ffi::c_void;
++use std::os::windows::ffi::OsStrExt;
++use std::path::{Path, PathBuf};
++
++const SUPPORTED_TIMESTAMP: u32 = 1_794_606_036;
++const DLL_LOAD_DIR_AND_DEFAULT_DIRS: u32 = 0x1100;
++
++#[repr(C)]
++struct TitleInfo {
++    struct_size: u32,
++    version: u32,
++    image_base: *mut c_void,
++    image_size: u64,
++    exe_path: *const u16,
++}
++
++const _: () = assert!(std::mem::size_of::<TitleInfo>() == 32);
++type HostedStart = unsafe extern "C" fn(*const TitleInfo) -> i32;
++
++#[link(name = "kernel32")]
++unsafe extern "system" {
++    fn LoadLibraryExW(path: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
++    fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
++    fn FreeLibrary(module: *mut c_void) -> i32;
++}
++
++fn folder() -> std::io::Result<PathBuf> {
++    if let Some(dir) = std::env::var_os("VICTORY_SCRIPTHOOK_DIR").filter(|v| !v.is_empty()) {
++        return PathBuf::from(dir).canonicalize();
++    }
++    let exe = std::env::current_exe()?;
++    exe.with_file_name("..").join("scripthook").canonicalize()
++}
++
++fn wide(path: &Path) -> Vec<u16> {
++    path.as_os_str().encode_wide().chain([0]).collect()
++}
++
++/// Start the locally installed trainer core once the supported image is mapped
++/// and bound, before the title runs. When disabled, perform no filesystem work.
++pub(crate) fn start(title_dir: &Path, base: usize, size: u64, timestamp: u32) {
++    if std::env::var_os("VICTORY_SCRIPTHOOK").as_deref() != Some("1".as_ref()) {
++        return;
++    }
++    if timestamp != SUPPORTED_TIMESTAMP {
++        eprintln!("ScriptHook VI skipped: unsupported title timestamp {timestamp}.");
++        return;
++    }
++    let paths = || -> std::io::Result<_> {
++        let game = title_dir.canonicalize()?;
++        let root = folder()?;
++        let shvi = root.join("shvi").canonicalize()?;
++        let dll = shvi.join("shvi_core.dll").canonicalize()?;
++        if root.starts_with(&game) || !shvi.starts_with(&root) || !dll.starts_with(&shvi) {
++            return Err(std::io::Error::other(
++                "ScriptHook VI must be outside the game folder",
++            ));
++        }
++        Ok((root, dll))
++    };
++    let (root, dll) = match paths() {
++        Ok(paths) => paths,
++        Err(error) => {
++            eprintln!("ScriptHook VI skipped: {error}.");
++            return;
++        }
++    };
++
++    // SAFETY: the absolute path is nul-terminated and all loader arguments are valid.
++    let module = unsafe {
++        LoadLibraryExW(
++            wide(&dll).as_ptr(),
++            std::ptr::null_mut(),
++            DLL_LOAD_DIR_AND_DEFAULT_DIRS,
++        )
++    };
++    if module.is_null() {
++        eprintln!(
++            "ScriptHook VI could not load the local core: {}.",
++            std::io::Error::last_os_error()
++        );
++        return;
++    }
++    // SAFETY: this is a live module and the export name is a C string.
++    let entry = unsafe { GetProcAddress(module, c"victory_on_title_mapped".as_ptr().cast()) };
++    if entry.is_null() {
++        // SAFETY: no exported function has been called and this is our loader reference.
++        unsafe { FreeLibrary(module) };
++        eprintln!("ScriptHook VI skipped: the local core has no hosted startup export.");
++        return;
++    }
++
++    // The fake title path selects the local shvi directory. Keep it for the
++    // life of the process, including any deferred initialization by the core.
++    let path = Box::leak(wide(&root.join("game_scarlett_master.exe")).into_boxed_slice());
++    let info = TitleInfo {
++        struct_size: std::mem::size_of::<TitleInfo>() as u32,
++        version: 1,
++        image_base: base as *mut c_void,
++        image_size: size,
++        exe_path: path.as_ptr(),
++    };
++    // SAFETY: the named export has the published hosted ABI. The caller keeps
++    // the bound image mapped throughout execution. Keep the loaded DLL alive
++    // because hosted startup may have started a worker or installed callbacks.
++    let result = unsafe { std::mem::transmute::<*mut c_void, HostedStart>(entry)(&info) };
++    if result == 0 {
++        eprintln!(
++            "ScriptHook VI accepted hosted startup. See the local shvi.log for initialization."
++        );
++    } else {
++        eprintln!(
++            "ScriptHook VI rejected hosted startup with code {result}. Continuing the title."
++        );
++    }
++}
 diff --git a/crates/victory-hle/Cargo.toml b/crates/victory-hle/Cargo.toml
-index 99bc74d..fcba2ef 100644
+index 538a849..8d48393 100644
 --- a/crates/victory-hle/Cargo.toml
 +++ b/crates/victory-hle/Cargo.toml
-@@ -22,6 +22,7 @@ windows-sys = { workspace = true, features = [
+@@ -21,6 +21,7 @@ windows-sys = { workspace = true, features = [
+     "Win32_Foundation",
      "Win32_Globalization",
-     "Win32_Graphics_Gdi",
      "Win32_Media",
 +    "Win32_Media_Multimedia",
      "Win32_Security",
@@ -19,10 +190,10 @@ index 99bc74d..fcba2ef 100644
      "Win32_Graphics_Dxgi_Common",
  ] }
 diff --git a/crates/victory-hle/src/modules/gameinput.rs b/crates/victory-hle/src/modules/gameinput.rs
-index af0ace6..b13a429 100644
+index e9b2e4c..bc0faf2 100644
 --- a/crates/victory-hle/src/modules/gameinput.rs
 +++ b/crates/victory-hle/src/modules/gameinput.rs
-@@ -285,6 +285,10 @@ trait Source: Send {
+@@ -298,6 +298,10 @@ trait Source: Send {
      fn mouse_pad(&mut self, _active: bool) -> PadState {
          PadState::default()
      }
@@ -33,54 +204,12 @@ index af0ace6..b13a429 100644
  }
  
  fn fallback(keys: &[KeyState]) -> PadState {
-@@ -299,19 +303,113 @@ fn fallback_for(keys: &[KeyState], pc_mode: bool) -> PadState {
-             0.0
-         }
-     };
--    let table: &[(u8, u32)] = if pc_mode { &PC_BUTTONS } else { &FALLBACK_BUTTONS };
--    PadState {
--        buttons: table
--            .iter()
--            .filter(|(vk, _)| on(*vk) != 0.0)
--            .fold(0, |all, (_, bit)| all | bit),
-+    let base: &[(u8, u32)] = if pc_mode { &PC_BUTTONS } else { &FALLBACK_BUTTONS };
-+    let custom = keymap();
-+    let mut pad = PadState {
-+        buttons: 0,
-         left_trigger: if pc_mode { 0.0 } else { on(b'Z') },
-         right_trigger: if pc_mode { 0.0 } else { on(b'C') },
-         left_x: on(b'D') - on(b'A'),
-         left_y: on(b'W') - on(b'S'),
-         right_x: on(b'L') - on(b'J'),
-         right_y: on(b'I') - on(b'K'),
-+    };
-+    // `VICTORY_KEYMAP` entries replace every built-in binding of their key.
-+    let table = base
-+        .iter()
-+        .filter(|(vk, _)| !custom.iter().any(|(c, _)| c == vk))
-+        .chain(custom.iter().filter(|(_, input)| *input != 0));
-+    for (vk, input) in table {
-+        if on(*vk) != 0.0 {
-+            press(&mut pad, *input);
-+        }
-+    }
-+    pad
-+}
-+
-+/// Keyboard remapping for the stand-in pad: `VICTORY_KEYMAP=SHIFT=A,CTRL=L3,...`.
-+/// Keys: a letter or digit, F1-F24, SHIFT/LSHIFT/RSHIFT, CTRL/LCTRL/RCTRL,
-+/// ALT/LALT/RALT, SPACE, TAB, ENTER, ESC, BACKSPACE, CAPS, UP/DOWN/LEFT/RIGHT
-+/// (arrows), or a virtual-key code such as 0x56. Pad inputs: A B X Y LB RB LT
-+/// RT L3 R3 DUP DDOWN DLEFT DRIGHT MENU VIEW, or NONE to unbind the key.
-+fn keymap() -> &'static [(u8, u32)] {
-+    static MAP: LazyLock<Vec<(u8, u32)>> = LazyLock::new(|| {
-+        parse_keymap(&std::env::var("VICTORY_KEYMAP").unwrap_or_default())
-+    });
-+    &MAP
-+}
-+
-+/// A pad input by name, as `VICTORY_KEYMAP` and `VICTORY_WHEEL_BUTTONS` take
-+/// them (`NONE` is 0: nothing).
+@@ -327,6 +331,46 @@ fn fallback_for(keys: &[KeyState], gta: bool) -> PadState {
+     }
+ }
+ 
++/// A pad input by name, as `VICTORY_WHEEL_BUTTONS` takes them (`NONE` is 0:
++/// nothing; `LT` and `RT` are `u32::MAX` and `u32::MAX - 1`).
 +fn pad_input(name: &str) -> Option<u32> {
 +    Some(match name.trim().to_ascii_uppercase().as_str() {
 +        "A" => A,
@@ -104,88 +233,44 @@ index af0ace6..b13a429 100644
 +    })
 +}
 +
-+fn parse_keymap(spec: &str) -> Vec<(u8, u32)> {
-+    let mut out = Vec::new();
-+    for entry in spec.split(',') {
-+        let Some((key, input)) = entry.split_once('=') else { continue };
-+        let key = key.trim().to_ascii_uppercase();
-+        let Some(input) = pad_input(input) else { continue };
-+        let vks: &[u8] = match key.as_str() {
-+            "SHIFT" => &[0xA0, 0xA1, 0x10],
-+            "LSHIFT" => &[0xA0],
-+            "RSHIFT" => &[0xA1],
-+            "CTRL" => &[0xA2, 0xA3, 0x11],
-+            "LCTRL" => &[0xA2],
-+            "RCTRL" => &[0xA3],
-+            "ALT" => &[0xA4, 0xA5, 0x12],
-+            "LALT" => &[0xA4],
-+            "RALT" => &[0xA5],
-+            "SPACE" => &[0x20],
-+            "TAB" => &[0x09],
-+            "ENTER" => &[0x0D],
-+            "ESC" => &[0x1B],
-+            "BACKSPACE" => &[0x08],
-+            "CAPS" => &[0x14],
-+            "UP" => &[0x26],
-+            "DOWN" => &[0x28],
-+            "LEFT" => &[0x25],
-+            "RIGHT" => &[0x27],
-+            _ => &[],
-+        };
-+        if !vks.is_empty() {
-+            out.extend(vks.iter().map(|&vk| (vk, input)));
-+            continue;
-+        }
-+        let vk = if let Some(hex) = key.strip_prefix("0X") {
-+            u8::from_str_radix(hex, 16).ok()
-+        } else if key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric() {
-+            Some(key.as_bytes()[0])
-+        } else if let Some(n) = key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()) {
-+            (1..=24).contains(&n).then(|| 0x6F + n)
-+        } else {
-+            None
-+        };
-+        if let Some(vk) = vk {
-+            out.push((vk, input));
-+        }
-     }
-+    out
- }
- 
- /// Two pads as one: buttons of both, and of each axis and trigger the one
-@@ -612,6 +710,12 @@ fn in_car_with(
-     (pad, mouse, (inside, f))
- }
- 
++/// Presses pad input `input` (`pad_input`) on `pad`.
++fn press(pad: &mut PadState, input: u32) {
++    match input {
++        u32::MAX => pad.left_trigger = 1.0,
++        x if x == u32::MAX - 1 => pad.right_trigger = 1.0,
++        bit => pad.buttons |= bit,
++    }
++}
++
 +thread_local! {
 +    /// The wheel's pad of this poll, from the host read to the state update
 +    /// (both on the polling thread).
 +    static WHEEL_PAD: std::cell::Cell<PadState> = std::cell::Cell::new(PadState::default());
 +}
 +
- pub struct Hub {
-     object: Object,
-     devices: [Device; DEVICES],
-@@ -696,6 +800,10 @@ impl Hub {
-             let keys = source.keys();
+ /// Two pads as one: buttons of both, and of each axis and trigger the one
+ /// pushed further.
+ fn merged(a: PadState, b: PadState) -> PadState {
+@@ -631,6 +675,10 @@ impl Hub {
+             let keys = if captured { Vec::new() } else { source.keys() };
              let stand_in_active = self.one_pad || pads.iter().all(Option::is_none);
-             let mouse = source.mouse_pad(stand_in_active);
-+            // The wheel apart from the mouse: in a vehicle the mouse's
-+            // triggers are taken for aiming and firing (`in_car`), the
-+            // wheel's pedals must stay throttle and brake.
-+            WHEEL_PAD.with(|w| w.set(source.wheel_pad()));
+             let mouse = source.mouse_pad(stand_in_active && !captured);
++            // The wheel apart from the mouse; at rest while the overlay has
++            // the input.
++            let wheel = if captured { PadState::default() } else { source.wheel_pad() };
++            WHEEL_PAD.with(|w| w.set(wheel));
              (pads, keys, mouse)
          };
-         let events = self
-@@ -760,6 +868,7 @@ impl State {
-         } else {
-             merged(fallback(&keys), mouse)
-         };
+         if let Some(bench) = crate::bench::pad_state() {
+@@ -703,6 +751,7 @@ impl State {
+         let now = now();
+         let mut events = std::mem::take(&mut self.pending);
+         let stand_in = merged(fallback(&keys), mouse);
 +        let stand_in = merged(stand_in, WHEEL_PAD.with(|w| w.take()));
          if one_pad {
              let pad = pads.into_iter().flatten().fold(stand_in, merged);
              self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
-@@ -1238,6 +1347,8 @@ extern "system" fn set_rumble(this: *const Device, params: *const [f32; 4]) {
+@@ -1185,6 +1234,8 @@ extern "system" fn set_rumble(this: *const Device, params: *const [f32; 4]) {
          unsafe { *params }
      };
      let speed = |level: f32| (level.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
@@ -194,34 +279,7 @@ index af0ace6..b13a429 100644
      let mut source = lock(&device.hub().source);
      if one_pad {
          // The one pad is every host pad.
-@@ -1510,6 +1621,26 @@ mod host {
-                 return None;
-             }
-             self.empty_until[slot] = None;
-+            // `VICTORY_WHEEL_PROBE=1`: what each XInput pad's buttons say when
-+            // they change (a wheel's own Xbox mode comes this way).
-+            {
-+                static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-+                static LAST: Mutex<[u16; PADS]> = Mutex::new([0; PADS]);
-+                if *PROBE.get_or_init(|| std::env::var("VICTORY_WHEEL_PROBE").is_ok_and(|v| parse_env_flag(&v))) {
-+                    let mut last = lock(&LAST);
-+                    let b = state.Gamepad.wButtons;
-+                    if b != last[slot] {
-+                        last[slot] = b;
-+                        let names = BUTTONS
-+                            .iter()
-+                            .zip(["START", "BACK", "A", "B", "X", "Y", "DUP", "DDOWN", "DLEFT", "DRIGHT", "LB", "RB", "L3", "R3"])
-+                            .filter(|((host, _), _)| b & host != 0)
-+                            .map(|(_, n)| n)
-+                            .collect::<Vec<_>>();
-+                        tracing::info!("XINPUT_PROBE slot={slot} buttons={b:#06x} {names:?} LT={} RT={}", state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger);
-+                    }
-+                }
-+            }
-             #[allow(unused_mut)]
-             let mut pad = convert(&state.Gamepad);
-             // The scripted keys (`VICTORY_KEYS`) also press the first
-@@ -1559,6 +1690,13 @@ mod host {
+@@ -1511,6 +1562,13 @@ mod host {
              unsafe { XInputSetState(slot as u32, &speeds) };
          }
  
@@ -233,27 +291,9 @@ index af0ace6..b13a429 100644
 +        }
 +
          fn mouse_pad(&mut self, active: bool) -> PadState {
-             if !pc_kbm() || !active {
+             if !gta_kbm() || !active {
                  self.disarm_mouse(foreground_window(), "stand-in inactive");
-@@ -1811,6 +1949,17 @@ mod host {
- 
- #[cfg(test)]
- mod tests {
-+    #[test]
-+    fn keymap_parses_keys_and_inputs() {
-+        let m = super::parse_keymap(" shift=L3, LCtrl = a ,v=none,0x56=RT,F5=dup,bad,Q=zz");
-+        assert!(m.contains(&(0xA0, super::LEFT_STICK)) && m.contains(&(0xA1, super::LEFT_STICK)));
-+        assert!(m.contains(&(0xA2, super::A)));
-+        assert!(m.contains(&(b'V', 0)));
-+        assert!(m.contains(&(0x56, u32::MAX - 1)));
-+        assert!(m.contains(&(0x74, super::UP)));
-+        assert!(!m.iter().any(|(vk, _)| *vk == b'Q'));
-+    }
-+
-     use std::sync::Arc;
- 
-     use super::*;
-@@ -2376,3 +2525,658 @@ mod tests {
+@@ -2298,3 +2356,658 @@ mod tests {
          assert_eq!(host.lock().unwrap().mouse_active_log.last(), Some(&true));
      }
  }
@@ -912,3 +952,6 @@ index af0ace6..b13a429 100644
 +        }
 +    }
 +}
+-- 
+2.54.0.windows.1
+
